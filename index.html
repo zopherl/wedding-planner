@@ -108,7 +108,7 @@ async function rpc(action,args={}){
  return result.data;
 }
 function statusText(v){$('#syncStatus').textContent=v}
-function applyPacket(p){if(p.unchanged)return;revision=p.rev??-1;ready=p.stage==='active';$('#app').hidden=!ready;$('#gate').hidden=ready;
+function applyPacket(p){const updatedRates=useDailyRates(p.fx);if(p.unchanged){if(updatedRates&&ready)render();return;}revision=p.rev??-1;ready=p.stage==='active';$('#app').hidden=!ready;$('#gate').hidden=ready;
  $('#googleLogin').hidden=false;$('#googleLogin').textContent='Змінити Google-акаунт';if(!ready){if(p.stage==='overview'){$('#join').hidden=true;$('#loginState').textContent=['День весілля · '+(p.date||'Ще не обрано'),'Локація · '+(p.place||'Ще не обрано'),'Твій доступ — перегляд огляду.'].join('\n');return;}$('#join').hidden=p.stage!=='register';$('#loginState').textContent=({register:'Ти увійшла або увійшов через Google. Створи профіль для цього весілля.',pending:'Запит на доступ надіслано. Після погодження тут відкриється планер.',blocked:'Доступ закрито власницею.'})[p.stage];if(p.roles)$('#memberRole').innerHTML=p.roles.map(v=>'<option>'+esc(v)+'</option>').join('');return;}
  if(p.refs){refs=p.refs;hasRefs=true;}guestQuestions=p.questions||[];guestLinks=p.links||{};guestAnswers=p.answers||{};state=validate(p.state);team=p.team;me=p.me;access=p.access;manageAccess=p.canManageAccess===true;requests=p.requests;comments=p.comments;document.body.classList.toggle('readonly',access==='commenter');render();
  const count=requests.filter(r=>['pending','unseen'].includes(r.status)).length;$('#alerts').textContent='Зміни'+(count?' · '+count:'');statusText('Збережено');}
@@ -121,7 +121,7 @@ function save(next){const delta=changes(state,next);if(delta.length)mutate('save
 function teamView(){if(!manageAccess)return '';return '<h1>Доступ до планера</h1>'+team.map(u=>'<div class="record"><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.email)+' · '+esc(u.role)+' · '+permission[u.access]+'</small></div>'+(manageAccess&&u.email!==me&&u.access!=='owner'&&(access==='owner'||u.access!=='approver')?'<button data-manage="'+esc(u.email)+'">Права доступу</button>':'')+'</div>').join('')}
 function reviews(){return '<h1>Зміни</h1>'+ (requests.map(r=>'<article class="panel"><div class="top"><strong>'+esc(team.find(u=>u.email===r.email)?.name||r.email)+'</strong><span class="badge">'+({unseen:'Нова зміна',seen:'Переглянуто',pending:'Попередня пропозиція',approved:'Затверджено',declined:'Відхилено'})[r.status]+'</span></div><small>'+esc(new Date(r.time).toLocaleString('uk-UA'))+'</small>'+r.changes.map(c=>{
  const label=k=>schema[c.t]?.find(f=>f[0]===k)?.[1]||k;const keys=new Set([...Object.keys(c.before||{}),...Object.keys(c.after||{})]);
- return '<p><b>'+esc(pages[c.t]||'Ліміт бюджету')+' · '+esc(c.after?.name||c.before?.name||'Бюджет')+'</b><br>'+ (c.t==='limit'?(c.before?money(c.before):'—')+' → '+(c.after?money(c.after):'—'):[...keys].filter(k=>k!=='id'&&c.before?.[k]!==c.after?.[k]).map(k=>k==='photo'?'Фото · '+(previewPhoto(c.after?.photo)||'прибрано'):esc(label(k).replace('₴',currency))+': '+esc((label(k).includes('₴')?displayNumber(c.before?.[k]):c.before?.[k])||'—')+' → '+esc((label(k).includes('₴')?displayNumber(c.after?.[k]):c.after?.[k])||'—')).join('<br>'))+'</p>'}).join('')+(mayApprove()&&r.status==='unseen'?'<button data-seen="'+esc(r.id)+'">Позначити переглянутою</button>':'')+(mayApprove()&&r.status==='pending'?'<button class="primary" data-approve="'+esc(r.id)+'">Затвердити</button> <button data-decline="'+esc(r.id)+'">Відхилити</button>':'')+(r.by?'<small>Рішення · '+esc(r.by)+'</small>':'')+'</article>').join('')||'<div class="empty">Поки немає пропозицій.</div>')}
+ return '<p><b>'+esc(pages[c.t]||'Ліміт бюджету')+' · '+esc(c.after?.name||c.before?.name||'Бюджет')+'</b><br>'+ (c.t==='limit'?(c.before?money(Number(limitQuote_(c.before).amount)*rates[limitQuote_(c.before).code]):'—')+' → '+(c.after?money(Number(limitQuote_(c.after).amount)*rates[limitQuote_(c.after).code]):'—'):[...keys].filter(k=>k!=='id'&&c.before?.[k]!==c.after?.[k]).map(k=>k==='photo'?'Фото · '+(previewPhoto(c.after?.photo)||'прибрано'):esc(label(k).replace('₴',currency))+': '+esc((label(k).includes('₴')?displayNumber(c.before?.[k]):c.before?.[k])||'—')+' → '+esc((label(k).includes('₴')?displayNumber(c.after?.[k]):c.after?.[k])||'—')).join('<br>'))+'</p>'}).join('')+(mayApprove()&&r.status==='unseen'?'<button data-seen="'+esc(r.id)+'">Позначити переглянутою</button>':'')+(mayApprove()&&r.status==='pending'?'<button class="primary" data-approve="'+esc(r.id)+'">Затвердити</button> <button data-decline="'+esc(r.id)+'">Відхилити</button>':'')+(r.by?'<small>Рішення · '+esc(r.by)+'</small>':'')+'</article>').join('')||'<div class="empty">Поки немає пропозицій.</div>')}
 function discussion(){return '<h1>Коментарі</h1><button class="primary" data-comment="Загальне">Написати коментар</button>'+comments.slice().reverse().map(c=>'<article class="panel"><strong>'+esc(team.find(u=>u.email===c.email)?.name||c.email)+'</strong> · '+esc(c.target)+'<p>'+esc(c.text)+'</p><small>'+esc(new Date(c.time).toLocaleString('uk-UA'))+'</small></article>').join('')}
 function directReference(changes){return changes.length>0&&changes.every(c=>!c.before&&c.after&&((c.t==='ideas'&&c.after.status==='Подобається')||(sections.includes(c.t)&&c.after.status==='Референс'))&&!Number(c.after.paid||0));}
 function expenses(){return [...state.budget,...state.offers.filter(r=>r.status==='Обрано'&&r.billing!=='Входить у пакет').map(r=>({...r,agreed:String(quoteTotal(r)),cat:r.cat==='Локація'?'Локація й меню':'Команда',source:'offers'})),...sections.flatMap(k=>state[k].filter(r=>r.status==='Обрано'&&r.billing!=='Входить у пакет').map(r=>({...r,source:k,cat:k==='decor'?'Декор':'Локація й меню'})))];}
@@ -139,14 +139,41 @@ const cost=r=>r.agreed!==''&&r.agreed!=null?Number(r.agreed):Number(r.estimate||
 const currencyNames={UAH:'Гривня',USD:'Долар США',EUR:'Євро',GBP:'Фунт стерлінгів',PLN:'Польський злотий',CAD:'Канадський долар',CHF:'Швейцарський франк',CZK:'Чеська крона'};
 const currencyKey='wedding-display-currency-v1';
 let currency='UAH',rates={UAH:1};
-try {
- const saved=JSON.parse(localStorage.getItem(currencyKey)||'{}');
- for(const code of Object.keys(currencyNames)){
-  const rate=saved.rates?.[code];
-  if(code!=='UAH'&&Number.isFinite(rate)&&rate>0)rates[code]=rate;
+const fxFields_=['base','equipment','service','delivery','paid','price','estimate','agreed'];
+function fieldQuote_(row,key){
+ if(row[key+'Currency'])return {code:row[key+'Currency'],amount:row[key+'Amount']??''};
+ const code=row.inputCurrency||'UAH',raw=row[key];
+ return {code,amount:raw==null||raw===''?'':String(Number((Number(raw)/(Number(row.inputRate)||1)).toFixed(2)))};
+}
+function limitQuote_(value){
+ const parts=String(value||'').split(' ');
+ return {amount:parts[0],code:parts[1]||'UAH'};
+}
+function projectFx_(state,rates){
+ const convert=q=>q.amount===''?'':String(Number((Number(q.amount)*rates[q.code]).toFixed(2)));
+ const result={...state,limit:convert(limitQuote_(state.limit))};
+ for(const section of ['budget','offers','menu','cake','decor','looks','groom']){
+  result[section]=(state[section]||[]).map(row=>{
+   const out={...row};
+   for(const key of fxFields_)if(row[key]!=null&&(row[key+'Currency']||row.inputCurrency))out[key]=convert(fieldQuote_(row,key));
+   return out;
+  });
  }
- if(Object.hasOwn(rates,saved.currency))currency=saved.currency;
-}catch{}
+ return result;
+}
+
+let rateDates={},preferredCurrency='UAH';
+try{preferredCurrency=JSON.parse(localStorage.getItem(currencyKey)||'{}').currency||'UAH';}catch{}
+function useDailyRates(fx){
+ if(!fx?.rates)return false;
+ const changed=JSON.stringify(rates)!==JSON.stringify(fx.rates);
+ rates=fx.rates;rateDates=fx.dates||{};currency=rates[preferredCurrency]?preferredCurrency:'UAH';
+ return changed;
+}
+function currencyOptions(selected){
+ return Object.entries(currencyNames).map(([code,name])=>'<option value="'+code+'" '+(code===selected?'selected':'')+'>'+code+' · '+name+'</option>').join('');
+}
+function rateText(code){return code==='UAH'?'1 UAH':'1 '+code+' = '+rates[code]+' UAH · перевірено '+(rateDates[code]||'2026-12-09');}
 const displayNumber=(n,rate=rates[currency])=>n===''||n==null?'':String(Number((Number(n)/rate).toFixed(2)));
 const money=n=>new Intl.NumberFormat('uk-UA',{style:'currency',currency}).format(Number(n)/rates[currency]);
 function storedAmount(value,original,rate=rates[currency]){
@@ -154,15 +181,10 @@ function storedAmount(value,original,rate=rates[currency]){
  return value===''?'':String(Number((Number(value)*rate).toFixed(2)));
 }
 function currencySettings(){
- const options=Object.entries(currencyNames).map(([code,name])=>'<option value="'+code+'" '+(code===currency?'selected':'')+'>'+name+' ('+code+')</option>').join('');
- modal('Валюта сум','<label>Валюта<select name="currency">'+options+'</select></label><label id="rateLabel">Гривень за одиницю валюти<input name="exchangeRate" type="number" step="any" min="0.000001" required></label><p>Вибір діє в цьому браузері. Для спільного бюджету й таблиць суми зберігаються у гривнях.</p>',action);
- const select=form.elements.currency,rate=form.elements.exchangeRate;
- function updateRate(){rate.value=rates[select.value]??'';rate.disabled=select.value==='UAH';$('#rateLabel').hidden=rate.disabled;}
- select.onchange=updateRate;updateRate();
- form.onsubmit=e=>{e.preventDefault();const next=select.value,value=next==='UAH'?1:Number(rate.value);
- if(!Object.hasOwn(currencyNames,next)||!Number.isFinite(value)||value<=0)return;
- currency=next;rates[next]=value;
- try{localStorage.setItem(currencyKey,JSON.stringify({currency,rates}));}catch{}
+ modal('Валюта підсумків','<label>Показувати підсумки в<select name="currency">'+currencyOptions(currency)+'</select></label><p id="rateInfo"></p><a href="https://minfin.com.ua/ua/currency/lvov/usd/" target="_blank" rel="noopener">Мінфін · Львів · середній курс продажу в банках</a>',action);
+ const select=form.elements.currency;select.onchange=()=>{$('#rateInfo').textContent=rateText(select.value);};select.onchange();
+ form.onsubmit=e=>{e.preventDefault();if(!rates[select.value])return;preferredCurrency=currency=select.value;
+ try{localStorage.setItem(currencyKey,JSON.stringify({currency}));}catch{}
  dialog.close();render();};
 }
 
@@ -246,27 +268,14 @@ if(page==='guests'&&mayApprove())intro+='<button data-guestimport>Імпорт �
 let heading='<div class="sectionhead top"><h1>'+pages[page]+'</h1><button class="primary" data-add="'+page+'">＋ '+addLabel[page]+'</button></div>';if(page==='tables')return heading+floor()+seating();if(page==='looks'||page==='groom')intro+=gallery(page);
 let opts=filterFields[page].map(f=>{const [,label,values]=schema[page].find(x=>x[0]===f);return '<optgroup label="'+label+'">'+values.map(v=>'<option value="'+f+'|'+v+'">'+v+'</option>').join('')+'</optgroup>'}).join('');if(page==='guests')opts+='<option value="diet|1">Є обмеження по їжі</option>';return heading+intro+'<div class="toolbar"><input id="search" aria-label="Пошук" placeholder="Пошук у розділі…" value="'+esc(query)+'">'+(opts?'<select id="filter" aria-label="Фільтр"><option value="">Усі записи</option>'+opts+'</select>':'')+'</div><div class="records">'+rows()+'</div>'}
 pages.team='Доступ до планера';paths.team=paths.guests;pages.review='Зміни';paths.review=paths.tasks;pages.discussion='Коментарі';paths.discussion=paths.vendors;
-function render(){$('#currencySettings').textContent='Валюта · '+currency;if(page==='team'&&!manageAccess)page='home';$('#accessSettings').hidden=!manageAccess;$('nav').innerHTML=Object.keys(pages).filter(k=>k!=='team').map(k=>'<button class="'+(k===page?'active':'')+'" data-go="'+k+'">'+icon(k)+pages[k]+'</button>').join('');$('#crumb').textContent=pages[page];$('#view').innerHTML=page==='home'?home():section();if($('#filter'))$('#filter').value=filter;botanical()}
+function render(){const raw=state;try{state=projectFx_(raw,rates);renderConverted();}finally{state=raw;}}
+function renderConverted(){$('#currencySettings').textContent='Валюта · '+currency;if(page==='team'&&!manageAccess)page='home';$('#accessSettings').hidden=!manageAccess;$('nav').innerHTML=Object.keys(pages).filter(k=>k!=='team').map(k=>'<button class="'+(k===page?'active':'')+'" data-go="'+k+'">'+icon(k)+pages[k]+'</button>').join('');$('#crumb').textContent=pages[page];$('#view').innerHTML=page==='home'?home():section();if($('#filter'))$('#filter').value=filter;botanical()}
 const dialog=$('dialog'),form=$('#form');
 function modal(title,fields,actions){form.oninput=null;$('#mt').textContent=title;$('#fields').innerHTML=fields;$('#actions').innerHTML=actions;form.onsubmit=e=>e.preventDefault();if(!dialog.open)dialog.showModal()}
 const action='<button type="button" data-cancel>Скасувати</button><button class="primary">Зберегти</button>';
 function edit(k,id){let r=state[k].find(x=>x.id===id)||{};
- const monetary=schema[k].some(([,label])=>label.includes('₴'));
- const originalCode=Object.hasOwn(currencyNames,r.inputCurrency)?r.inputCurrency:currency;
- const originalRate=r.inputCurrency&&Number(r.inputRate)>0?Number(r.inputRate):rates[currency];
- const currencyFields=monetary?'<label>Валюта запису<select name="inputCurrency">'+Object.entries(currencyNames).map(([code,name])=>'<option value="'+code+'" '+(code===originalCode?'selected':'')+'>'+name+' ('+code+')</option>').join('')+'</select></label><label>Курс · гривень за одиницю<input type="number" min="0.000001" step="any" name="inputRate" required value="'+originalRate+'"></label>':'';
- const fields=schema[k].map(([f,label,type])=>{let value=r[f]??'',opts=null;if(label.includes('₴')){label=label.replace('₴','<span class="entryCurrency">'+originalCode+'</span>');value=displayNumber(value,originalRate);}if(type==='member'){opts=[['','Не призначено'],...team.filter(u=>!['pending','blocked'].includes(u.access)).map(u=>[u.name+' · '+u.role,u.name+' · '+u.role])];if(value&&!opts.some(o=>o[0]===value))opts.push([value,value]);}if(Array.isArray(type))opts=type.map(v=>[v,v]);if(type==='tables'||type==='vendors')opts=[['','Не обрано'],...state[type].map(v=>[v.id,v.name])];let input=type==='photo'?'<span id="photoPreview">'+previewPhoto(value)+'</span><input type="hidden" name="photo" value="'+esc(value)+'"><input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp"><button type="button" id="photoClear">Прибрати фото</button>':opts?'<select name="'+f+'">'+opts.map(([v,t])=>'<option value="'+esc(v)+'" '+(value===v?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>':type==='memo'?'<textarea name="'+f+'">'+esc(value)+'</textarea>':'<input name="'+f+'" type="'+({money:'number',capacity:'number'}[type]||type||'text')+'" '+(type==='money'?'step=".01" min="0"':type==='capacity'?'required min="1" max="999" step="1"':'')+' '+(f==='name'?'required maxlength="180"':'')+' value="'+esc(value)+'">';const ref=type==='url'&&/^https?:\/\//i.test(value)?'<a href="'+esc(value)+'" target="_blank" rel="noopener noreferrer">Відкрити посилання</a>':'';return '<label class="'+(f==='name'||type==='memo'?'wide':'')+'">'+label+input+ref+'</label>'}).join('');
-modal(id?'Редагувати запис':addLabel[k],currencyFields+fields,(id?'<button type="button" class="danger" id="del">Видалити</button>':'')+action);
-if(monetary){
- const picker=form.elements.inputCurrency,rate=form.elements.inputRate;
- rate.readOnly=originalCode==='UAH';
- picker.onchange=()=>{
-  const code=picker.value;
-  rate.value=code===originalCode?originalRate:(rates[code]??'');
-  rate.readOnly=code==='UAH';
-  form.querySelectorAll('.entryCurrency').forEach(el=>el.textContent=code);
- };
-}
+ const fields=schema[k].map(([f,label,type])=>{let value=r[f]??'',opts=null;let selector='';if(label.includes('₴')){const q=fieldQuote_(r,f);const code=id?q.code:currency;value=q.amount;label=label.replace(', ₴','');selector='<select aria-label="Валюта · '+esc(label)+'" name="'+f+'Currency">'+currencyOptions(code)+'</select>';}if(type==='member'){opts=[['','Не призначено'],...team.filter(u=>!['pending','blocked'].includes(u.access)).map(u=>[u.name+' · '+u.role,u.name+' · '+u.role])];if(value&&!opts.some(o=>o[0]===value))opts.push([value,value]);}if(Array.isArray(type))opts=type.map(v=>[v,v]);if(type==='tables'||type==='vendors')opts=[['','Не обрано'],...state[type].map(v=>[v.id,v.name])];let input=type==='photo'?'<span id="photoPreview">'+previewPhoto(value)+'</span><input type="hidden" name="photo" value="'+esc(value)+'"><input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp"><button type="button" id="photoClear">Прибрати фото</button>':opts?'<select name="'+f+'">'+opts.map(([v,t])=>'<option value="'+esc(v)+'" '+(value===v?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>':type==='memo'?'<textarea name="'+f+'">'+esc(value)+'</textarea>':'<input name="'+f+'" type="'+({money:'number',capacity:'number'}[type]||type||'text')+'" '+(type==='money'?'step=".01" min="0"':type==='capacity'?'required min="1" max="999" step="1"':'')+' '+(f==='name'?'required maxlength="180"':'')+' value="'+esc(value)+'">';const ref=type==='url'&&/^https?:\/\//i.test(value)?'<a href="'+esc(value)+'" target="_blank" rel="noopener noreferrer">Відкрити посилання</a>':'';return '<label class="'+(f==='name'||type==='memo'?'wide':'')+'">'+label+input+selector+ref+'</label>'}).join('');
+modal(id?'Редагувати запис':addLabel[k],fields,(id?'<button type="button" class="danger" id="del">Видалити</button>':'')+action);
 if(id){const note=document.createElement('button');note.type='button';note.textContent='Коментувати';note.dataset.comment=pages[k]+' · '+r.name;$('#actions').prepend(note);}
  if(access==='commenter'){form.querySelectorAll('input,textarea,select').forEach(el=>el.disabled=true);$('#del')?.remove();$('#photoClear')?.remove();$('#actions .primary')?.remove();return;}
  if($('#photoFile')){
@@ -274,11 +283,11 @@ if(id){const note=document.createElement('button');note.type='button';note.textC
  clearPhoto.onclick=()=>{field.value='';$('#photoPreview').innerHTML='';picker.value='';};
  picker.onchange=async()=>{const file=picker.files[0];if(!file)return;btn.disabled=true;picker.disabled=true;clearPhoto.disabled=true;try{const data=await compressPhoto(file);field.value=data;picker.parentElement.querySelector('#photoPreview').innerHTML=previewPhoto(data);}catch{alert('Не вдалося прочитати фото. Обери JPG, PNG або WebP.')}finally{btn.disabled=false;picker.disabled=false;clearPhoto.disabled=false;}};
  }
- form.onsubmit=e=>{e.preventDefault();const entry=Object.fromEntries(new FormData(form));for(const [field,label] of schema[k])if(label.includes('₴'))entry[field]=storedAmount(entry[field],r[field],Number(entry.inputRate));entry.name=entry.name.trim();if(!entry.name)return alert('Введи назву або ім’я.');if(k==='guests'&&r.sheetKey)entry.sheetKey=r.sheetKey;entry.id=k==='inviteText'?'letter':id||uid();if(k==='inviteText'&&entry.questions.split('\n').filter(q=>q.trim()).length>12)return alert('Можна додати до 12 питань.');if(k==='tables'){if(r.x!==undefined)entry.x=r.x;if(r.y!==undefined)entry.y=r.y;}if(k==='guests'){if(!eligible(entry))entry.table='';if(entry.table&&assigned(entry.table).filter(g=>g.id!==id).length>=Number(state.tables.find(t=>t.id===entry.table)?.cap))return alert('За цим столом усі місця зайняті. Обери інший стіл.')}if(k==='tables'&&Number(entry.cap)<assigned(id).length&&id)return alert('Спершу пересади гостей, які не помістяться.');const next={...state,[k]:id?state[k].map(x=>x.id===id?entry:x):[...state[k],entry]};if(save(next)){dialog.close();render()}};
+ form.onsubmit=e=>{e.preventDefault();const entry=Object.fromEntries(new FormData(form));for(const [field,label] of schema[k])if(label.includes('₴')){const raw=entry[field],code=entry[field+'Currency'];if(!rates[code])return alert('Курс тимчасово недоступний.');entry[field+'Amount']=raw;entry[field]=raw===''?'':String(Number((Number(raw)*rates[code]).toFixed(2)));}entry.name=entry.name.trim();if(!entry.name)return alert('Введи назву або ім’я.');if(k==='guests'&&r.sheetKey)entry.sheetKey=r.sheetKey;entry.id=k==='inviteText'?'letter':id||uid();if(k==='inviteText'&&entry.questions.split('\n').filter(q=>q.trim()).length>12)return alert('Можна додати до 12 питань.');if(k==='tables'){if(r.x!==undefined)entry.x=r.x;if(r.y!==undefined)entry.y=r.y;}if(k==='guests'){if(!eligible(entry))entry.table='';if(entry.table&&assigned(entry.table).filter(g=>g.id!==id).length>=Number(state.tables.find(t=>t.id===entry.table)?.cap))return alert('За цим столом усі місця зайняті. Обери інший стіл.')}if(k==='tables'&&Number(entry.cap)<assigned(id).length&&id)return alert('Спершу пересади гостей, які не помістяться.');const next={...state,[k]:id?state[k].map(x=>x.id===id?entry:x):[...state[k],entry]};if(save(next)){dialog.close();render()}};
 if(id)$('#del').onclick=()=>{if(!confirm('Видалити «'+r.name+'»?'))return;let next={...state,[k]:state[k].filter(x=>x.id!==id)};if(k==='tables')next.guests=state.guests.map(g=>g.table===id?{...g,table:''}:g);if(k==='vendors')next.budget=state.budget.map(b=>b.vendor===id?{...b,vendor:''}:b);if(save(next)){dialog.close();render()}}}
 $('#currencySettings').onclick=currencySettings;
 $('#close').onclick=()=>dialog.close();
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;if(d.go)go(d.go);else if(d.add||d.edit)edit(d.add||d.edit,d.id);else if('cancel'in d)dialog.close();else if(d.toggle){if(save({...state,tasks:state.tasks.map(t=>t.id===d.toggle?{...t,status:t.status==='Готово'?'Заплановано':'Готово'}:t)}))render()}else if('limit'in d){modal('Ліміт бюджету','<label class="wide">Загальний бюджет, '+currency+'<input name="limit" type="number" min="0" step=".01" value="'+esc(displayNumber(state.limit))+'"></label>',action);form.onsubmit=e=>{e.preventDefault();if(save({...state,limit:storedAmount(form.elements.limit.value,state.limit)})){dialog.close();render()}}}});
+document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;if(d.go)go(d.go);else if(d.add||d.edit)edit(d.add||d.edit,d.id);else if('cancel'in d)dialog.close();else if(d.toggle){if(save({...state,tasks:state.tasks.map(t=>t.id===d.toggle?{...t,status:t.status==='Готово'?'Заплановано':'Готово'}:t)}))render()}else if('limit'in d){const q=limitQuote_(state.limit);modal('Ліміт бюджету','<label>Загальний бюджет<input name="limit" type="number" min="0" step=".01" value="'+esc(q.amount)+'"><select name="limitCurrency" aria-label="Валюта ліміту">'+currencyOptions(state.limit?q.code:currency)+'</select></label>',action);form.onsubmit=e=>{e.preventDefault();const amount=form.elements.limit.value,code=form.elements.limitCurrency.value;if(save({...state,limit:amount&&code!=='UAH'?amount+' '+code:amount})){dialog.close();render()}}}});
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button'),d=b?.dataset||{};
  if(d.guestimport!==undefined)guestImport();
